@@ -187,6 +187,18 @@ Usage
    # Transmit learner data only to SAP SuccessFactors
    $ ./manage.py lms transmit_learner_data --api_user staff --channel SAP --settings=$EDX_PLATFORM_SETTINGS
 
+Learner retirement
+------------------
+
+When a learner is retired, the LMS sends ``USER_RETIRE_LMS_CRITICAL``. By then the learner's email in the LMS is
+already the retired value, so receivers match records stored under the learner's email with the ``original_email``
+the signal also sends.
+
+With the ``enterprise.retirement_receivers_v2`` waffle flag on (turn it on with "Everyone: Yes"), the receiver
+blanks, then deletes, the learner's pending learner and admin invites, with their history and pending group memberships,
+and removes the email from their Django admin log entries. ``enterprise.retirement`` describes each step. With the flag
+off, the previous behaviour is kept.
+
 
 .. rubric:: Footnotes
 
