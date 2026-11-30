@@ -1042,10 +1042,14 @@ class EnterpriseCustomerUserManager(models.Manager):
         try:
             existing_user = User.objects.get(email=user_email)
         except User.DoesNotExist:
-            PendingEnterpriseCustomerUser.objects.get_or_create(
+            pending_user, created = PendingEnterpriseCustomerUser.objects.get_or_create(
                 enterprise_customer=enterprise_customer,
                 user_email=user_email,
             )
+            if not created:
+                # Adding the learner again is a use of the invite, like a re-send, so the 90-day purge keeps it
+                # (enterprise.retirement.invites_to_purge). update() leaves the invite and its history unchanged.
+                PendingEnterpriseCustomerUser.objects.filter(pk=pending_user.pk).update(modified=localized_utcnow())
             return
 
         user_id = existing_user.id

@@ -30,6 +30,7 @@ import logging
 from django.contrib.admin.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 
 from enterprise.models import (
     EnterpriseGroupMembership,
@@ -40,6 +41,53 @@ from enterprise.models import (
 logger = logging.getLogger(__name__)
 
 PENDING_INVITE_MODELS = (PendingEnterpriseCustomerAdminUser, PendingEnterpriseCustomerUser)
+
+# Privacy Q9 (tech spec F1.10): pending invites nobody accepts are kept for at most 90 days.
+INVITE_MAX_AGE_DAYS = 90
+
+
+def invites_to_purge(cutoff):
+    """
+    Return ``(admin_invites, learner_invites)`` querysets of the invites not accepted, nor used, since ``cutoff``.
+
+    An accepted invite is deleted when the person registers, so an invite still present was never accepted.
+    Both 90-day jobs (``purge_unaccepted_pending_invites`` and ``remove_expired_pending_group_memberships``) use
+    these rules, so they agree on when an invite is unused.
+
+    * Admin invites: created before ``cutoff``. Their ``modified`` moves when a reminder is sent, which is not a
+      new invite.
+    * Learner invites: created and last modified before ``cutoff``, with no pending enrollment or group membership
+      added or changed since (for example re-enrolled in the same course, or added back to a group). license-manager
+      and enterprise-access re-send an existing invite through ``pending-enterprise-learner/``, which only updates
+      ``modified``; enrollments and memberships can be added to an existing invite. A learner invite whose admin
+      invite is kept is kept too, because registering through it is what creates the ``EnterpriseCustomerUser`` that
+      activates the admin invite.
+
+    Both querysets depend only on ``cutoff``, so a dry run reports what a real run removes.
+    """
+    admin_invites = PendingEnterpriseCustomerAdminUser.objects.filter(created__lt=cutoff)
+    kept_admin_invite = PendingEnterpriseCustomerAdminUser.objects.filter(
+        enterprise_customer_id=OuterRef('enterprise_customer_id'),
+        user_email=OuterRef('user_email'),
+        created__gte=cutoff,
+    )
+    learner_invites = PendingEnterpriseCustomerUser.objects.filter(
+        created__lt=cutoff,
+        modified__lt=cutoff,
+    ).exclude(
+        # ``modified``, not ``created``: enrolling the learner again in the same course updates the existing pending
+        # enrollment (``enroll_user_pending_registration_with_status``), and adding them back to a group restores
+        # the old membership (``assign_learners``). ``modified`` is never earlier than ``created``, so this can only
+        # keep more invites.
+        pendingenrollment__modified__gte=cutoff,
+    ).exclude(
+        # Deliberately includes memberships an admin has since removed (soft-deleted): a recent membership is a
+        # recent use of the invite, and counting it can only keep an invite longer, never delete it too early.
+        memberships__modified__gte=cutoff,
+    ).exclude(
+        Exists(kept_admin_invite),
+    )
+    return admin_invites, learner_invites
 
 
 def _empty_counts():
@@ -84,6 +132,20 @@ def _redact_admin_log(model, object_id, email=None):
     return entries.exclude(object_repr=replacement).update(object_repr=replacement)
 
 
+def redact_and_delete_group_memberships(memberships):
+    """
+    Redact the admin log entries of the given group memberships, then hard-delete them.
+
+    Returns a ``(memberships_deleted, admin_log_entries_redacted)`` tuple.
+    """
+    deleted = redacted = 0
+    for membership in memberships:
+        redacted += _redact_admin_log(EnterpriseGroupMembership, membership.uuid)
+        membership.delete(soft=False)
+        deleted += 1
+    return deleted, redacted
+
+
 def _delete_pending_group_memberships(model, invite_id):
     """
     Redact the admin log entries of a pending learner invite's group memberships, then hard-delete them.
@@ -92,12 +154,9 @@ def _delete_pending_group_memberships(model, invite_id):
     """
     if model is not PendingEnterpriseCustomerUser:
         return 0, 0
-    memberships = EnterpriseGroupMembership.all_objects.filter(pending_enterprise_customer_user_id=invite_id)
-    redacted = 0
-    for membership in memberships:
-        redacted += _redact_admin_log(EnterpriseGroupMembership, membership.uuid)
-        membership.delete(soft=False)
-    return len(memberships), redacted
+    return redact_and_delete_group_memberships(
+        EnterpriseGroupMembership.all_objects.filter(pending_enterprise_customer_user_id=invite_id)
+    )
 
 
 def redact_and_delete_invites(model, invite_ids):
@@ -124,6 +183,36 @@ def redact_and_delete_invites(model, invite_ids):
             counts['invites'] += invite.delete()[1].get(model._meta.label, 0)
             counts['history_rows'] += _redact_and_delete_history(model, invite_id)
             counts['admin_log_entries'] += _redact_admin_log(model, invite_id)
+    return counts
+
+
+def purge_unused_invites(model, invite_ids, cutoff):
+    """
+    Remove those of the given invites of ``model`` that are still unused under ``invites_to_purge(cutoff)``.
+
+    Used by the 90-day purge commands, which select the ids first and remove them later, in batches. An invite can be
+    re-sent, or given a new enrollment or membership, in between, so eligibility is checked again here, in the same
+    transaction as the delete, with the invites locked (``SELECT ... FOR UPDATE``). A re-send that commits first is
+    seen by this check and the invite is kept; one that comes after waits for the delete and then creates a new
+    invite. Account retirement does not use this: it removes a learner's invites unconditionally.
+
+    Accepted risk: saving an admin invite runs ``create_pending_enterprise_admin_user``, whose plain
+    ``get_or_create`` does not wait for this lock. If a new admin invite is saved for the same email while this batch
+    is deleting the learner invite, it can find the learner invite just before it is deleted and leave the admin
+    invite without one. The window is one batch transaction, and it repairs itself: that receiver runs on every save
+    of the admin invite (including the reminder task's), so the next save creates the learner invite again.
+
+    Returns:
+        A counts dict like ``redact_and_delete_invites``, plus ``no_longer_eligible``: the ids skipped because they
+        were used, or already removed, since they were selected.
+    """
+    eligible = dict(zip(PENDING_INVITE_MODELS, invites_to_purge(cutoff)))[model]
+    with transaction.atomic():
+        still_eligible = list(
+            eligible.filter(id__in=invite_ids).select_for_update().order_by('id').values_list('id', flat=True)
+        )
+        counts = redact_and_delete_invites(model, still_eligible)
+    counts['no_longer_eligible'] = len(set(invite_ids)) - len(still_eligible)
     return counts
 
 
