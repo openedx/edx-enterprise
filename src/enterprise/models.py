@@ -1042,10 +1042,14 @@ class EnterpriseCustomerUserManager(models.Manager):
         try:
             existing_user = User.objects.get(email=user_email)
         except User.DoesNotExist:
-            PendingEnterpriseCustomerUser.objects.get_or_create(
+            pending_user, created = PendingEnterpriseCustomerUser.objects.get_or_create(
                 enterprise_customer=enterprise_customer,
                 user_email=user_email,
             )
+            if not created:
+                # Adding the learner again is a use of the invite, like a re-send, so the 90-day purge keeps it
+                # (enterprise.retirement.invites_to_purge). update() leaves the invite and its history unchanged.
+                PendingEnterpriseCustomerUser.objects.filter(pk=pending_user.pk).update(modified=localized_utcnow())
             return
 
         user_id = existing_user.id
@@ -1555,7 +1559,7 @@ class PendingEnterpriseCustomerUser(TimeStampedModel):
         enterprise_customer (ForeignKey[:class:`.EnterpriseCustomer`]): enterprise customer
         user_email (:class:`django.db.models.EmailField`): user email
 
-    .. pii: The user_email field contains PII, but locally deleted via enterprise.signals.handle_user_post_save when the learner registers a new account.  As an additional safety measure, we also delete this row (if found) during user retirement.
+    .. pii: The user_email field contains PII, but locally deleted via enterprise.signals.handle_user_post_save when the learner registers a new account. During user retirement, the row and its history are blanked and deleted (enterprise.retirement).
     .. pii_types: email_address
     .. pii_retirement: local_api, consumer_api
     """
@@ -4020,7 +4024,8 @@ class PendingEnterpriseCustomerAdminUser(TimeStampedModel):
 
     .. pii: The user_email field contains PII, but locally deleted via
         enterprise.signals.assign_or_delete_enterprise_admin_role when the
-        admin registers a new account.
+        admin registers a new account. During user retirement, the row and its
+        history are blanked and deleted (enterprise.retirement).
     .. pii_types: email_address
     .. pii_retirement: local_api, consumer_api
     """
