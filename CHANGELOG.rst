@@ -15,6 +15,7 @@ Change Log
 
 Unreleased
 ----------
+* feat: Add the ``enterprise.multi_plan_funding_enabled`` waffle flag (ENT-12457).
 * fix: Check SAML metadata redirects and resolved hostnames (GHSA-qm89-wj8j-vgw5)
 
 [9.2.1] - 2026-11-17
