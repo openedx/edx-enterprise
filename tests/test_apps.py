@@ -226,6 +226,7 @@ class TestEnterpriseConfig(unittest.TestCase):
             sender=FakeCourseEnrollment,
         )
         assert retirement_signal.disconnect(enterprise_signals.retire_user_from_pending_enterprise_customer_user)
+        assert retirement_signal.disconnect(enterprise_signals.retire_enterprise_roles_and_group_memberships)
 
     @override_settings(SERVICE_VARIANT='cms')
     def test_ready_skips_platform_signal_handlers_in_studio(self):

@@ -33,10 +33,17 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 
 from enterprise.models import (
+    EnterpriseFeatureUserRoleAssignment,
     EnterpriseGroupMembership,
     PendingEnterpriseCustomerAdminUser,
     PendingEnterpriseCustomerUser,
+    SystemWideEnterpriseUserRoleAssignment,
 )
+
+try:
+    from openedx.core.djangoapps.user_api.models import UserRetirementRequest
+except ImportError:
+    UserRetirementRequest = None
 
 logger = logging.getLogger(__name__)
 
@@ -257,3 +264,54 @@ def retire_pending_invites_for_email(original_email):
         for key in ('group_memberships', 'history_rows', 'admin_log_entries'):
             totals[key] += counts[key] + history_counts[key]
     return totals
+
+
+def is_user_retired(user_id):
+    """
+    Return whether the user asked to be retired (a ``UserRetirementRequest`` exists), or ``False`` outside the LMS.
+
+    The LMS keeps a retired learner's ``auth_user`` row and enterprise links, so code that grants them something again
+    must check this. Requests are kept after the retirement completes and include learners in the cooling-off period.
+    """
+    if UserRetirementRequest is None:
+        return False
+    return UserRetirementRequest.objects.filter(user_id=user_id).exists()
+
+
+def retire_roles_and_group_memberships(user_id):
+    """
+    Delete a retiring learner's enterprise role assignments and group memberships (ENT-12476, tech spec F1.11).
+
+    * ``SystemWideEnterpriseUserRoleAssignment`` rows and all their history. Deleting a row writes a final history
+      row, so the history is deleted afterwards.
+    * ``EnterpriseFeatureUserRoleAssignment`` rows (no history).
+    * The ``EnterpriseGroupMembership`` rows of the learner's ``EnterpriseCustomerUser`` links, including removed
+      (soft-deleted) ones, hard-deleted after their Django admin log entries are redacted, and then their history.
+
+    The ``EnterpriseCustomerUser`` links themselves are not deleted here (ENT-12545). Safe to call more than once.
+
+    Returns:
+        A dict of the number of rows deleted, and admin log entries redacted. It holds no personal data.
+    """
+    with transaction.atomic():
+        system_wide_deleted = SystemWideEnterpriseUserRoleAssignment.objects.filter(user_id=user_id).delete()[1].get(
+            SystemWideEnterpriseUserRoleAssignment._meta.label, 0
+        )
+        system_wide_history_deleted = SystemWideEnterpriseUserRoleAssignment.history.model.objects.filter(
+            user_id=user_id,
+        ).delete()[0]
+        feature_deleted = EnterpriseFeatureUserRoleAssignment.objects.filter(user_id=user_id).delete()[0]
+        memberships = EnterpriseGroupMembership.all_objects.filter(enterprise_customer_user__user_id=user_id)
+        membership_uuids = list(memberships.values_list('uuid', flat=True))
+        memberships_deleted, admin_log_redacted = redact_and_delete_group_memberships(memberships)
+        membership_history_deleted = EnterpriseGroupMembership.history.model.objects.filter(
+            uuid__in=membership_uuids,
+        ).delete()[0]
+    return {
+        'system_wide_role_assignments': system_wide_deleted,
+        'system_wide_role_assignment_history': system_wide_history_deleted,
+        'feature_role_assignments': feature_deleted,
+        'group_memberships': memberships_deleted,
+        'group_membership_history': membership_history_deleted,
+        'admin_log_entries': admin_log_redacted,
+    }

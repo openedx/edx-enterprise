@@ -10,12 +10,22 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
 from enterprise.api.v1.serializers import EnterpriseGroupMembershipSerializer
+from enterprise.constants import ENTERPRISE_ADMIN_ROLE
 from enterprise.models import (
+    EnterpriseFeatureUserRoleAssignment,
     EnterpriseGroupMembership,
     PendingEnterpriseCustomerAdminUser,
     PendingEnterpriseCustomerUser,
+    SystemWideEnterpriseRole,
+    SystemWideEnterpriseUserRoleAssignment,
 )
-from enterprise.retirement import redact_and_delete_invites, redacted_admin_log_repr, retire_pending_invites_for_email
+from enterprise.retirement import (
+    is_user_retired,
+    redact_and_delete_invites,
+    redacted_admin_log_repr,
+    retire_pending_invites_for_email,
+    retire_roles_and_group_memberships,
+)
 from test_utils import factories
 
 LEARNER_HISTORY = PendingEnterpriseCustomerUser.history.model
@@ -234,3 +244,89 @@ class TestRedactAndDeleteInvites(TestCase):
         assert redact_and_delete_invites(PendingEnterpriseCustomerUser, [123456]) == {
             'invites': 0, 'group_memberships': 0, 'history_rows': 0, 'admin_log_entries': 0,
         }
+
+
+ROLE_HISTORY = SystemWideEnterpriseUserRoleAssignment.history.model
+MEMBERSHIP_HISTORY = EnterpriseGroupMembership.history.model
+
+
+@mark.django_db
+class TestRetireRolesAndGroupMemberships(TestCase):
+    """
+    Tests for `retire_roles_and_group_memberships`.
+    """
+
+    def _learner(self):
+        """
+        Create a linked learner with a learner role (assigned on linking), an admin role, a feature role, one group
+        membership and one removed (soft-deleted) membership.
+        """
+        user = factories.UserFactory()
+        link = factories.EnterpriseCustomerUserFactory(user_id=user.id)
+        factories.SystemWideEnterpriseUserRoleAssignmentFactory(
+            user=user,
+            role=SystemWideEnterpriseRole.objects.get(name=ENTERPRISE_ADMIN_ROLE),
+            enterprise_customer=link.enterprise_customer,
+        )
+        factories.EnterpriseFeatureUserRoleAssignmentFactory(user=user)
+        membership = factories.EnterpriseGroupMembershipFactory(
+            enterprise_customer_user=link, pending_enterprise_customer_user=None,
+        )
+        removed = factories.EnterpriseGroupMembershipFactory(
+            enterprise_customer_user=link, pending_enterprise_customer_user=None,
+        )
+        removed.delete()  # an admin removed the learner from this group (soft delete)
+        return user, [membership.uuid, removed.uuid]
+
+    def setUp(self):
+        super().setUp()
+        self.user, self.membership_uuids = self._learner()
+        self.other_user, self.other_membership_uuids = self._learner()
+        self.staff_user = factories.UserFactory(is_staff=True)
+
+    def test_deletes_role_assignments_memberships_and_their_history(self):
+        assert ROLE_HISTORY.objects.filter(user_id=self.user.id).exists()
+        assert MEMBERSHIP_HISTORY.objects.filter(uuid__in=self.membership_uuids).exists()
+
+        counts = retire_roles_and_group_memberships(self.user.id)
+
+        assert not SystemWideEnterpriseUserRoleAssignment.objects.filter(user_id=self.user.id).exists()
+        assert not ROLE_HISTORY.objects.filter(user_id=self.user.id).exists()
+        assert not EnterpriseFeatureUserRoleAssignment.objects.filter(user_id=self.user.id).exists()
+        assert not EnterpriseGroupMembership.all_objects.filter(uuid__in=self.membership_uuids).exists()
+        assert not MEMBERSHIP_HISTORY.objects.filter(uuid__in=self.membership_uuids).exists()
+        assert counts['system_wide_role_assignments'] == 2  # learner and admin
+        assert counts['feature_role_assignments'] == 1
+        assert counts['group_memberships'] == 2  # including the removed one
+        assert counts['system_wide_role_assignment_history'] > 0
+        assert counts['group_membership_history'] > 0
+
+    def test_leaves_other_learners_untouched(self):
+        retire_roles_and_group_memberships(self.user.id)
+
+        assert SystemWideEnterpriseUserRoleAssignment.objects.filter(user_id=self.other_user.id).count() == 2
+        assert ROLE_HISTORY.objects.filter(user_id=self.other_user.id).exists()
+        assert EnterpriseFeatureUserRoleAssignment.objects.filter(user_id=self.other_user.id).exists()
+        assert EnterpriseGroupMembership.all_objects.filter(uuid__in=self.other_membership_uuids).count() == 2
+        assert MEMBERSHIP_HISTORY.objects.filter(uuid__in=self.other_membership_uuids).exists()
+
+    def test_redacts_admin_log_entries_of_the_memberships(self):
+        membership = EnterpriseGroupMembership.all_objects.get(uuid=self.membership_uuids[0])
+        entry = _log_entry(self.staff_user, membership)
+
+        counts = retire_roles_and_group_memberships(self.user.id)
+
+        entry.refresh_from_db()
+        assert entry.object_repr == redacted_admin_log_repr(EnterpriseGroupMembership, membership.uuid)
+        assert counts['admin_log_entries'] == 1
+
+    def test_idempotent(self):
+        retire_roles_and_group_memberships(self.user.id)
+
+        assert set(retire_roles_and_group_memberships(self.user.id).values()) == {0}
+
+    def test_is_user_retired_is_false_outside_the_lms(self):
+        """
+        Without the LMS ``UserRetirementRequest`` model (as in these tests), nobody counts as retired.
+        """
+        assert not is_user_retired(self.user.id)

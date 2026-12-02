@@ -45,6 +45,7 @@ from enterprise.signals import (
     handle_social_auth_disconnect,
     handle_user_post_save,
     refund_order_voucher,
+    retire_enterprise_roles_and_group_memberships,
     retire_user_from_pending_enterprise_customer_user,
 )
 from enterprise.toggles import RETIREMENT_RECEIVERS_V2
@@ -1383,6 +1384,16 @@ class TestRetireUserFromPendingEnterpriseCustomerUser(unittest.TestCase):
         self.pending_enterprise_user.refresh_from_db()
         assert self.pending_enterprise_user.user_email == self.retired_email
 
+    def test_log_holds_no_email(self):
+        original_email = self.user.email
+        with LogCapture('enterprise.signals') as logs:
+            self._send_signal()
+
+        message = logs.records[-1].getMessage()
+        assert f'lms_user_id={self.user.id}' in message
+        assert original_email not in message
+        assert self.retired_email not in message
+
 
 @mark.django_db
 @override_waffle_flag(RETIREMENT_RECEIVERS_V2, active=True)
@@ -1818,3 +1829,79 @@ class TestConsentCacheAndLearnerEventSignals(TestCase):
                 'subsection_id': 'subsection_id',
                 'grade': '1.0',
             })
+
+
+@mark.django_db
+class TestRetireEnterpriseRolesAndGroupMemberships(unittest.TestCase):
+    """
+    Tests for the retire_enterprise_roles_and_group_memberships receiver and for not granting the learner role again.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.user = UserFactory()
+        self.link = EnterpriseCustomerUserFactory(user_id=self.user.id)  # assigns the learner role
+        self.membership = EnterpriseGroupMembershipFactory(
+            enterprise_customer_user=self.link, pending_enterprise_customer_user=None,
+        )
+
+    def _send_signal(self):
+        retire_enterprise_roles_and_group_memberships(sender=None, user=self.user, retired_username='retired__x')
+
+    def _learner_roles(self):
+        return SystemWideEnterpriseUserRoleAssignment.objects.filter(
+            user=self.user, role__name=ENTERPRISE_LEARNER_ROLE,
+        )
+
+    @staticmethod
+    def _retirement_requested(requested=True):
+        model = mock.Mock()
+        model.objects.filter.return_value.exists.return_value = requested
+        return mock.patch('enterprise.retirement.UserRetirementRequest', model)
+
+    @override_waffle_flag(RETIREMENT_RECEIVERS_V2, active=True)
+    def test_deletes_roles_and_memberships(self):
+        with LogCapture('enterprise.signals') as logs:
+            self._send_signal()
+
+        assert not self._learner_roles().exists()
+        assert not EnterpriseGroupMembership.all_objects.filter(uuid=self.membership.uuid).exists()
+        message = logs.records[-1].getMessage()
+        assert f'lms_user_id={self.user.id}' in message
+        assert self.user.username not in message
+
+    @override_waffle_flag(RETIREMENT_RECEIVERS_V2, active=False)
+    def test_does_nothing_with_the_flag_off(self):
+        self._send_signal()
+
+        assert self._learner_roles().exists()
+        assert EnterpriseGroupMembership.all_objects.filter(uuid=self.membership.uuid).exists()
+
+    @override_waffle_flag(RETIREMENT_RECEIVERS_V2, active=True)
+    def test_saving_a_retired_learners_link_does_not_grant_the_learner_role_again(self):
+        self._send_signal()
+
+        with self._retirement_requested():
+            self.link.save()  # the link is kept, and still linked
+
+        assert not self._learner_roles().exists()
+
+    @override_waffle_flag(RETIREMENT_RECEIVERS_V2, active=True)
+    def test_saving_an_active_learners_link_still_grants_the_learner_role(self):
+        self._learner_roles().delete()
+
+        with self._retirement_requested(requested=False):
+            self.link.save()
+
+        assert self._learner_roles().exists()
+
+    @override_waffle_flag(RETIREMENT_RECEIVERS_V2, active=False)
+    def test_with_the_flag_off_saving_the_link_grants_the_learner_role_as_before(self):
+        self._learner_roles().delete()
+
+        with self._retirement_requested() as retirement_requests:
+            self.link.save()
+
+        assert self._learner_roles().exists()
+        # The flag is checked first, so with it off a save runs no retirement query.
+        retirement_requests.objects.filter.assert_not_called()

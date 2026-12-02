@@ -196,8 +196,10 @@ the signal also sends.
 
 With the ``enterprise.retirement_receivers_v2`` waffle flag on (turn it on with "Everyone: Yes"), the receiver
 blanks, then deletes, the learner's pending learner and admin invites, with their history and pending group memberships,
-and removes the email from their Django admin log entries. ``enterprise.retirement`` describes each step. With the flag
-off, the previous behaviour is kept.
+and removes the email from their Django admin log entries. Another receiver deletes the learner's enterprise role
+assignments and the group memberships of their enterprise links, and a retired learner's link no longer gets the learner
+role back when it is saved or when ``backfill_learner_role_assignments`` runs. ``enterprise.retirement`` describes each step. With the flag off, the previous behaviour is
+kept.
 
 Pending invites not accepted within 90 days are removed the same way by ``purge_unaccepted_pending_invites``. A learner
 invite is kept while it shows activity within the 90 days (it was re-sent, or a pending enrollment or group membership

@@ -56,8 +56,12 @@ enterprise.HistoricalEnterpriseCustomerUser:
 enterprise.HistoricalEnterpriseGroup:
   ".. no_pii:": ""
 enterprise.HistoricalEnterpriseGroupMembership:
-  ".. no_pii:": ""
+  ".. pii:": "The enterprise_customer_user and pending_enterprise_customer_user fields link the row to a learner. Deleted on learner retirement (enterprise.retirement)."
+  ".. pii_types:": id
+  ".. pii_retirement:": consumer_api
 enterprise.HistoricalLearnerCreditEnterpriseCourseEnrollment:
   ".. no_pii:": ""
 enterprise.HistoricalSystemWideEnterpriseUserRoleAssignment:
-  ".. no_pii:": ""
+  ".. pii:": "The user field links the row to a learner. Deleted on learner retirement (enterprise.retirement)."
+  ".. pii_types:": id
+  ".. pii_retirement:": consumer_api
