@@ -33,6 +33,11 @@ Unreleased
   and adding a pending learner again (``EnterpriseCustomerUserManager.link_user``, as on the admin "Manage Learners"
   page) updates the invite's ``modified``, so both count as a use. Turn the flag on with "Everyone: Yes": a management
   command sees it as on only when it is on for everyone (ENT-12474)
+* feat: Behind the ``enterprise.retirement_receivers_v2`` waffle flag, learner retirement also deletes the learner's
+  enterprise role assignments (system-wide, with history, and feature roles) and the group memberships of their
+  enterprise links (with history, admin log entries redacted), and the learner role is not granted again when a
+  retired learner's link is saved. The retirement logs of the consent and pending-invite receivers no longer include
+  the original and retired username or email (ENT-12476)
 
 [9.2.1] - 2026-11-17
 ---------------------

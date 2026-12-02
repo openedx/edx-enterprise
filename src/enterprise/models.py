@@ -3786,7 +3786,10 @@ class SystemWideEnterpriseUserRoleAssignment(UserRoleAssignment):
     """
     Model to map users to a SystemWideEnterpriseRole.
 
-    .. no_pii:
+    .. pii: The user field links the row to a learner. Deleted with its history on learner retirement
+        (enterprise.retirement.retire_roles_and_group_memberships).
+    .. pii_types: id
+    .. pii_retirement: consumer_api
     """
 
     role = models.ForeignKey(
@@ -3974,7 +3977,10 @@ class EnterpriseFeatureUserRoleAssignment(UserRoleAssignment):
     """
     Model to map users to an EnterpriseFeatureRole.
 
-    .. no_pii:
+    .. pii: The user field links the row to a learner. Deleted on learner retirement
+        (enterprise.retirement.retire_roles_and_group_memberships).
+    .. pii_types: id
+    .. pii_retirement: consumer_api
     """
 
     role_class = EnterpriseFeatureRole
@@ -4951,7 +4957,10 @@ class EnterpriseGroupMembership(TimeStampedModel, SoftDeletableModel):
     """
     Enterprise Group Membership model
 
-    .. no_pii:
+    .. pii: The enterprise_customer_user and pending_enterprise_customer_user fields link the row to a learner.
+        Deleted with its history on learner retirement (enterprise.retirement).
+    .. pii_types: id
+    .. pii_retirement: consumer_api
     """
     uuid = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     group = models.ForeignKey(
