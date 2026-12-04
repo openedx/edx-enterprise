@@ -30,6 +30,7 @@ from django.conf import settings
 from django.contrib.auth.models import Permission
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.http import HttpRequest
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
@@ -74,6 +75,7 @@ from enterprise.models import (
     SystemWideEnterpriseRole,
     SystemWideEnterpriseUserRoleAssignment,
 )
+from enterprise.retirement import INVITE_MAX_AGE_DAYS, invites_to_purge
 from enterprise.roles_api import admin_role
 from enterprise.toggles import (
     ADMIN_PORTAL_LEARNER_PROFILE_VIEW_ENABLED,
@@ -85,6 +87,7 @@ from enterprise.toggles import (
     ENTERPRISE_LEARNER_BFF_ENABLED,
     FEATURE_PREQUERY_SEARCH_SUGGESTIONS,
     PERSONALIZED_SEARCH_ENABLED,
+    RETIREMENT_RECEIVERS_V2,
     TOP_DOWN_ASSIGNMENT_REAL_TIME_LCM,
     USE_ALGOLIA_INDEX_V2,
 )
@@ -852,6 +855,29 @@ class TestPendingEnterpriseCustomerUser(BaseTestEnterpriseAPIViews):
         response = self.admin_client.post(settings.TEST_SERVER + PENDING_ENTERPRISE_LEARNER_LIST_ENDPOINT, data=data)
         assert response.status_code == status_code
         assert not response.content
+
+    def test_re_sending_a_pending_invite_keeps_it_from_the_90_day_purge(self):
+        """
+        license-manager and enterprise-access re-send an invite through this endpoint; that only updates modified.
+        """
+        self.setup_admin_user(is_staff=True)
+        enterprise_customer = factories.EnterpriseCustomerFactory()
+        invite = factories.PendingEnterpriseCustomerUserFactory(
+            enterprise_customer=enterprise_customer, user_email='resent@example.com',
+        )
+        old = localized_utcnow() - timedelta(days=INVITE_MAX_AGE_DAYS + 1)
+        PendingEnterpriseCustomerUser.objects.filter(pk=invite.pk).update(created=old, modified=old)
+        cutoff = localized_utcnow() - timedelta(days=INVITE_MAX_AGE_DAYS)
+        assert invites_to_purge(cutoff)[1].filter(pk=invite.pk).exists()
+
+        response = self.admin_client.post(
+            settings.TEST_SERVER + PENDING_ENTERPRISE_LEARNER_LIST_ENDPOINT,
+            data={'enterprise_customer': str(enterprise_customer.uuid), 'user_email': 'resent@example.com'},
+        )
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert PendingEnterpriseCustomerUser.objects.filter(user_email='resent@example.com').count() == 1
+        assert not invites_to_purge(cutoff)[1].filter(pk=invite.pk).exists()
 
     @ddt.data(
         {'is_staff': False, 'user_exists': False, 'ecu_exists': False, 'pending_ecu_exists': False, 'status_code': 403},
@@ -9097,6 +9123,39 @@ class TestEnterpriseGroupViewSet(APITest):
         assert not membership.is_removed
         assert pending_membership.status == GROUP_MEMBERSHIP_PENDING_STATUS
         assert membership.status == GROUP_MEMBERSHIP_ACCEPTED_STATUS
+
+    @override_waffle_flag(RETIREMENT_RECEIVERS_V2, active=True)
+    def test_learner_added_back_to_a_group_after_90_days_keeps_membership_and_invite(self):
+        """
+        Adding a removed pending learner back to a group restores the old membership, which keeps its old ``created``.
+        The restore is a recent use of the invite, so neither the 90-day purge nor the daily job may remove them.
+        """
+        invite = PendingEnterpriseCustomerUserFactory(enterprise_customer=self.group_2.enterprise_customer)
+        membership = EnterpriseGroupMembershipFactory(
+            group=self.group_2, pending_enterprise_customer_user=invite, enterprise_customer_user=None,
+        )
+        remove_url = settings.TEST_SERVER + reverse(
+            'enterprise-group-remove-learners', kwargs={'group_uuid': self.group_2.uuid},
+        )
+        self.client.post(remove_url, data={'learner_emails': [invite.user_email]})
+        old = localized_utcnow() - timedelta(days=INVITE_MAX_AGE_DAYS + 1)
+        EnterpriseGroupMembership.all_objects.filter(pk=membership.pk).update(created=old, modified=old)
+        PendingEnterpriseCustomerUser.objects.filter(pk=invite.pk).update(created=old, modified=old)
+
+        assign_url = settings.TEST_SERVER + reverse(
+            'enterprise-group-assign-learners', kwargs={'group_uuid': self.group_2.uuid},
+        )
+        self.client.post(assign_url, data={'learner_emails': [invite.user_email]})
+
+        membership = EnterpriseGroupMembership.all_objects.get(pk=membership.pk)
+        assert not membership.is_removed
+        cutoff = localized_utcnow() - timedelta(days=INVITE_MAX_AGE_DAYS)
+        assert membership.modified > cutoff
+        __, learner_invites = invites_to_purge(cutoff)
+        assert not learner_invites.filter(pk=invite.pk).exists()
+        call_command('remove_expired_pending_group_memberships')
+        assert EnterpriseGroupMembership.all_objects.filter(pk=membership.pk).exists()
+        assert PendingEnterpriseCustomerUser.objects.filter(pk=invite.pk).exists()
 
     def test_assign_learners_case_insensitive_emails(self):
         """

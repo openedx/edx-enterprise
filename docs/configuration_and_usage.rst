@@ -187,6 +187,41 @@ Usage
    # Transmit learner data only to SAP SuccessFactors
    $ ./manage.py lms transmit_learner_data --api_user staff --channel SAP --settings=$EDX_PLATFORM_SETTINGS
 
+Learner retirement
+------------------
+
+When a learner is retired, the LMS sends ``USER_RETIRE_LMS_CRITICAL``. By then the learner's email in the LMS is
+already the retired value, so receivers match records stored under the learner's email with the ``original_email``
+the signal also sends.
+
+With the ``enterprise.retirement_receivers_v2`` waffle flag on (turn it on with "Everyone: Yes"), the receiver
+blanks, then deletes, the learner's pending learner and admin invites, with their history and pending group memberships,
+and removes the email from their Django admin log entries. Another receiver deletes the learner's enterprise role
+assignments and the group memberships of their enterprise links, and a retired learner's link no longer gets the learner
+role back when it is saved. ``enterprise.retirement`` describes each step. With the flag off, the previous behaviour is
+kept.
+
+Pending invites not accepted within 90 days are removed the same way by ``purge_unaccepted_pending_invites``. A learner
+invite is kept while it shows activity within the 90 days (it was re-sent, or a pending enrollment or group membership
+was added to it or changed, for example by enrolling the learner again or adding them back to a group), and while its
+admin invite is kept, because registering through the learner invite is what activates
+the admin invite. The command is a dry run unless ``--commit`` is passed:
+
+.. code-block:: bash
+
+   # Report how many invites would be removed.
+   $ ./manage.py lms purge_unaccepted_pending_invites --settings=$EDX_PLATFORM_SETTINGS
+
+   # Remove them, 500 per transaction, waiting one second between batches.
+   $ ./manage.py lms purge_unaccepted_pending_invites --commit --batch-size 500 --sleep 1 --settings=$EDX_PLATFORM_SETTINGS
+
+``remove_expired_pending_group_memberships`` still removes pending group memberships older than 90 days. With the
+``enterprise.retirement_receivers_v2`` flag on, it removes their invite only when the invite is also unused under the
+same rules, blanking it first; an invite that is still in use keeps its recent memberships. With the flag off, it keeps
+its previous behaviour. Turn the flag on with "Everyone: Yes": a management command has no request, so it sees the
+flag as on only when it is on for everyone; a staff-only or percentage rollout would turn on the retirement receivers
+but not this job.
+
 
 .. rubric:: Footnotes
 
