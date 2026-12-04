@@ -7,8 +7,13 @@ from types import SimpleNamespace
 import ddt
 import pytest
 
+from enterprise.constants import ENTERPRISE_ADMIN_ROLE, ENTERPRISE_LEARNER_ROLE
 from enterprise.settings.common import (
+    DJANGO_OBJECT_ACTIONS_APP,
     ENTERPRISE_FILTERS_CONFIG,
+    ENTERPRISE_LANGUAGE_PREFERENCE_MIDDLEWARE,
+    ENTERPRISE_SYSTEM_TO_FEATURE_ROLE_MAPPING,
+    PLATFORM_LANGUAGE_PREFERENCE_MIDDLEWARE,
     _append_override,
     _merge_filters_config,
     plugin_settings,
@@ -146,6 +151,142 @@ class TestPluginSettingsPipelineInjection(unittest.TestCase):
 
         assert 'enterprise.tpa_pipeline.enterprise_associate_by_email' not in pipeline
         assert 'enterprise.tpa_pipeline.handle_enterprise_logistration' not in pipeline
+
+
+@ddt.ddt
+class TestPluginSettingsRoleMapping(unittest.TestCase):
+    """
+    Tests for SYSTEM_TO_FEATURE_ROLE_MAPPING injection in plugin_settings().
+    """
+
+    @ddt.data(True, False)
+    def test_adds_enterprise_roles_regardless_of_feature_flag(self, enable_enterprise_integration):
+        """
+        The mapping is injected even when ENABLE_ENTERPRISE_INTEGRATION is off, as it was
+        when the platform's settings defined it.
+        """
+        settings = SimpleNamespace(ENABLE_ENTERPRISE_INTEGRATION=enable_enterprise_integration)
+        plugin_settings(settings)
+
+        assert settings.SYSTEM_TO_FEATURE_ROLE_MAPPING == ENTERPRISE_SYSTEM_TO_FEATURE_ROLE_MAPPING
+
+    def test_preserves_existing_mappings(self):
+        """
+        Roles mapped by an operator or another plugin are neither dropped nor overwritten.
+        """
+        existing = {'other_role': ['other_feature_role'], ENTERPRISE_ADMIN_ROLE: ['custom_feature_role']}
+        settings = SimpleNamespace(SYSTEM_TO_FEATURE_ROLE_MAPPING=existing)
+        plugin_settings(settings)
+
+        assert settings.SYSTEM_TO_FEATURE_ROLE_MAPPING['other_role'] == ['other_feature_role']
+        assert settings.SYSTEM_TO_FEATURE_ROLE_MAPPING[ENTERPRISE_ADMIN_ROLE] == ['custom_feature_role']
+        assert (
+            settings.SYSTEM_TO_FEATURE_ROLE_MAPPING[ENTERPRISE_LEARNER_ROLE]
+            == ENTERPRISE_SYSTEM_TO_FEATURE_ROLE_MAPPING[ENTERPRISE_LEARNER_ROLE]
+        )
+
+    def test_does_not_share_lists_with_the_default_mapping(self):
+        """
+        Mutating the injected setting must not leak back into the plugin's default mapping.
+        """
+        settings = SimpleNamespace()
+        plugin_settings(settings)
+        settings.SYSTEM_TO_FEATURE_ROLE_MAPPING[ENTERPRISE_LEARNER_ROLE].append('extra_role')
+
+        assert 'extra_role' not in ENTERPRISE_SYSTEM_TO_FEATURE_ROLE_MAPPING[ENTERPRISE_LEARNER_ROLE]
+
+
+@ddt.ddt
+class TestPluginSettingsLanguageMiddleware(unittest.TestCase):
+    """
+    Tests for EnterpriseLanguagePreferenceMiddleware injection in plugin_settings().
+    """
+
+    @ddt.data(list, tuple)
+    def test_inserts_immediately_before_platform_middleware(self, container):
+        """
+        The enterprise middleware goes directly before LanguagePreferenceMiddleware,
+        whether MIDDLEWARE is a list or a tuple, and whether or not the feature flag is on.
+        """
+        settings = SimpleNamespace(
+            MIDDLEWARE=container(['first', PLATFORM_LANGUAGE_PREFERENCE_MIDDLEWARE, 'last']),
+        )
+        plugin_settings(settings)
+
+        assert settings.MIDDLEWARE == [
+            'first',
+            ENTERPRISE_LANGUAGE_PREFERENCE_MIDDLEWARE,
+            PLATFORM_LANGUAGE_PREFERENCE_MIDDLEWARE,
+            'last',
+        ]
+
+    def test_idempotent(self):
+        """
+        Calling plugin_settings twice (common, then production) inserts the middleware once.
+        """
+        settings = SimpleNamespace(MIDDLEWARE=['first', PLATFORM_LANGUAGE_PREFERENCE_MIDDLEWARE])
+        plugin_settings(settings)
+        plugin_settings(settings)
+
+        assert settings.MIDDLEWARE.count(ENTERPRISE_LANGUAGE_PREFERENCE_MIDDLEWARE) == 1
+
+    @ddt.data(
+        ['first', 'last'],
+        None,
+    )
+    def test_no_op_without_platform_middleware(self, middleware):
+        """
+        Without LanguagePreferenceMiddleware there is nothing to hook into, so MIDDLEWARE is untouched.
+        """
+        settings = SimpleNamespace(MIDDLEWARE=middleware)
+        plugin_settings(settings)
+
+        assert settings.MIDDLEWARE == middleware
+
+    def test_no_middleware_setting(self):
+        """
+        plugin_settings does not create MIDDLEWARE when the setting is absent.
+        """
+        settings = SimpleNamespace()
+        plugin_settings(settings)
+
+        assert not hasattr(settings, 'MIDDLEWARE')
+
+
+@ddt.ddt
+class TestPluginSettingsDjangoObjectActions(unittest.TestCase):
+    """
+    Tests for django_object_actions installation in plugin_settings().
+    """
+
+    @ddt.data(list, tuple)
+    def test_appends_app(self, container):
+        """
+        django_object_actions is appended, whether INSTALLED_APPS is a list or a tuple.
+        """
+        settings = SimpleNamespace(INSTALLED_APPS=container(['first', 'second']))
+        plugin_settings(settings)
+
+        assert settings.INSTALLED_APPS == ['first', 'second', DJANGO_OBJECT_ACTIONS_APP]
+
+    def test_idempotent(self):
+        """
+        An app which is already installed is not installed a second time.
+        """
+        settings = SimpleNamespace(INSTALLED_APPS=[DJANGO_OBJECT_ACTIONS_APP, 'second'])
+        plugin_settings(settings)
+        plugin_settings(settings)
+
+        assert settings.INSTALLED_APPS == [DJANGO_OBJECT_ACTIONS_APP, 'second']
+
+    def test_no_installed_apps_setting(self):
+        """
+        plugin_settings does not create INSTALLED_APPS when the setting is absent.
+        """
+        settings = SimpleNamespace()
+        plugin_settings(settings)
+
+        assert not hasattr(settings, 'INSTALLED_APPS')
 
 
 FILTER_A = 'org.openedx.test.filter_a.v1'

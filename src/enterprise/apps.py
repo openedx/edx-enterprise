@@ -21,6 +21,13 @@ class EnterpriseConfig(AppConfig):
     """
 
     plugin_app = {
+        "url_config": {
+            "lms.djangoapp": {
+                # No namespace: these URLs have always been reversed by their bare names.
+                "namespace": "",
+                "relative_path": "plugin_urls",
+            },
+        },
         "settings_config": {
             "lms.djangoapp": {
                 "common": {

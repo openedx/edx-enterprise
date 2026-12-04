@@ -1,6 +1,5 @@
 Change Log
-==========
-
+===
 ..
    All enhancements and patches to edx-enterprise will be documented
    in this file.  It adheres to the structure of http://keepachangelog.com/ ,
@@ -18,6 +17,18 @@ Unreleased
 * feat: With the new ``enterprise.show_failed_self_paced_runs_as_completed`` waffle flag on (off by default), the
   learner portal dashboard shows a self-paced course run as Completed once a learner in a certificate mode has
   submitted every graded problem, no content is left to release, and their grade is below passing (ENT-12540)
+=======
+* feat: Register everything that openedx-platform used to hardcode on behalf of this package,
+  so that the platform can stop depending on edx-enterprise and treat it as an ordinary plugin:
+
+  * The enterprise URLs are injected into the LMS by the plugin, still gated on
+    ``ENABLE_ENTERPRISE_INTEGRATION``.
+  * The legacy ``integrated_channels`` apps are registered as LMS and CMS plugin apps.
+  * ``SYSTEM_TO_FEATURE_ROLE_MAPPING``, ``EnterpriseLanguagePreferenceMiddleware`` and
+    ``django_object_actions`` are added by the plugin's settings.
+
+  This release must not be installed into a platform which still hardcodes these: Django will
+  refuse to start, because the legacy ``integrated_channels`` apps would be installed twice.
 * fix: Check SAML metadata redirects and resolved hostnames (GHSA-qm89-wj8j-vgw5)
 
 [9.2.1] - 2026-11-17

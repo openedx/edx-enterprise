@@ -87,10 +87,32 @@ braze = [
 [project.entry-points."lms.djangoapp"]
 enterprise = "enterprise.apps:EnterpriseConfig"
 consent = "consent.apps:ConsentConfig"
+# The legacy integrated channels apps. The enterprise app imports their models, so
+# they have to be installed alongside it.
+"integrated_channels.integrated_channel" = "integrated_channels.integrated_channel.apps:IntegratedChannelConfig"
+"integrated_channels.degreed" = "integrated_channels.degreed.apps:DegreedConfig"
+"integrated_channels.degreed2" = "integrated_channels.degreed2.apps:Degreed2Config"
+"integrated_channels.sap_success_factors" = "integrated_channels.sap_success_factors.apps:SAPSuccessFactorsConfig"
+"integrated_channels.cornerstone" = "integrated_channels.cornerstone.apps:CornerstoneConfig"
+"integrated_channels.xapi" = "integrated_channels.xapi.apps:XAPIConfig"
+"integrated_channels.blackboard" = "integrated_channels.blackboard.apps:BlackboardConfig"
+"integrated_channels.canvas" = "integrated_channels.canvas.apps:CanvasConfig"
+"integrated_channels.moodle" = "integrated_channels.moodle.apps:MoodleConfig"
 
 [project.entry-points."cms.djangoapp"]
 enterprise = "enterprise.apps:EnterpriseConfig"
 consent = "consent.apps:ConsentConfig"
+# The legacy integrated channels apps. The enterprise app imports their models, so
+# they have to be installed alongside it.
+"integrated_channels.integrated_channel" = "integrated_channels.integrated_channel.apps:IntegratedChannelConfig"
+"integrated_channels.degreed" = "integrated_channels.degreed.apps:DegreedConfig"
+"integrated_channels.degreed2" = "integrated_channels.degreed2.apps:Degreed2Config"
+"integrated_channels.sap_success_factors" = "integrated_channels.sap_success_factors.apps:SAPSuccessFactorsConfig"
+"integrated_channels.cornerstone" = "integrated_channels.cornerstone.apps:CornerstoneConfig"
+"integrated_channels.xapi" = "integrated_channels.xapi.apps:XAPIConfig"
+"integrated_channels.blackboard" = "integrated_channels.blackboard.apps:BlackboardConfig"
+"integrated_channels.canvas" = "integrated_channels.canvas.apps:CanvasConfig"
+"integrated_channels.moodle" = "integrated_channels.moodle.apps:MoodleConfig"
 
 [project.urls]
 Homepage = "https://github.com/openedx/edx-enterprise"

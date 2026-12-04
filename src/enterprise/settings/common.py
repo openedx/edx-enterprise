@@ -3,6 +3,22 @@ Common plugin settings for the enterprise app.
 """
 from typing import Any
 
+from enterprise.constants import (
+    DEFAULT_ENTERPRISE_ENROLLMENT_INTENTIONS_ROLE,
+    ENTERPRISE_ADMIN_ROLE,
+    ENTERPRISE_CATALOG_ADMIN_ROLE,
+    ENTERPRISE_DASHBOARD_ADMIN_ROLE,
+    ENTERPRISE_ENROLLMENT_API_ADMIN_ROLE,
+    ENTERPRISE_FULFILLMENT_OPERATOR_ROLE,
+    ENTERPRISE_LEARNER_ROLE,
+    ENTERPRISE_OPERATOR_ROLE,
+    ENTERPRISE_REPORTING_CONFIG_ADMIN_ROLE,
+    ENTERPRISE_SSO_ORCHESTRATOR_OPERATOR_ROLE,
+    PROVISIONING_ENTERPRISE_CUSTOMER_ADMIN_ROLE,
+    PROVISIONING_PENDING_ENTERPRISE_CUSTOMER_ADMIN_ROLE,
+    SYSTEM_ENTERPRISE_PROVISIONING_ADMIN_ROLE,
+)
+
 # Shape of an OPEN_EDX_FILTERS_CONFIG map: ``{filter_type: {'fail_silently': bool, 'pipeline': list[str]}}``.
 FiltersConfig = dict[str, dict[str, Any]]
 
@@ -81,6 +97,83 @@ ENTERPRISE_FILTERS_CONFIG: FiltersConfig = {
 }
 
 
+# edx-rbac mapping from system-wide roles (carried in the JWT) to the feature roles they imply.
+ENTERPRISE_SYSTEM_TO_FEATURE_ROLE_MAPPING: dict[str, list[str]] = {
+    ENTERPRISE_LEARNER_ROLE: [
+        DEFAULT_ENTERPRISE_ENROLLMENT_INTENTIONS_ROLE,
+    ],
+    ENTERPRISE_ADMIN_ROLE: [
+        ENTERPRISE_DASHBOARD_ADMIN_ROLE,
+        ENTERPRISE_CATALOG_ADMIN_ROLE,
+        ENTERPRISE_ENROLLMENT_API_ADMIN_ROLE,
+        ENTERPRISE_REPORTING_CONFIG_ADMIN_ROLE,
+        DEFAULT_ENTERPRISE_ENROLLMENT_INTENTIONS_ROLE,
+    ],
+    ENTERPRISE_OPERATOR_ROLE: [
+        ENTERPRISE_DASHBOARD_ADMIN_ROLE,
+        ENTERPRISE_CATALOG_ADMIN_ROLE,
+        ENTERPRISE_ENROLLMENT_API_ADMIN_ROLE,
+        ENTERPRISE_REPORTING_CONFIG_ADMIN_ROLE,
+        ENTERPRISE_FULFILLMENT_OPERATOR_ROLE,
+        ENTERPRISE_SSO_ORCHESTRATOR_OPERATOR_ROLE,
+        DEFAULT_ENTERPRISE_ENROLLMENT_INTENTIONS_ROLE,
+    ],
+    SYSTEM_ENTERPRISE_PROVISIONING_ADMIN_ROLE: [
+        PROVISIONING_ENTERPRISE_CUSTOMER_ADMIN_ROLE,
+        PROVISIONING_PENDING_ENTERPRISE_CUSTOMER_ADMIN_ROLE,
+    ],
+}
+
+ENTERPRISE_LANGUAGE_PREFERENCE_MIDDLEWARE = 'enterprise.middleware.EnterpriseLanguagePreferenceMiddleware'
+PLATFORM_LANGUAGE_PREFERENCE_MIDDLEWARE = 'openedx.core.djangoapps.lang_pref.middleware.LanguagePreferenceMiddleware'
+DJANGO_OBJECT_ACTIONS_APP = 'django_object_actions'
+
+
+def _merge_role_mapping(settings) -> None:
+    """
+    Add the enterprise system-wide roles to SYSTEM_TO_FEATURE_ROLE_MAPPING.
+
+    Roles which are already mapped (by an operator or by another plugin) are left alone.
+    """
+    existing = getattr(settings, 'SYSTEM_TO_FEATURE_ROLE_MAPPING', None)
+    if existing is None:
+        existing = {}
+        settings.SYSTEM_TO_FEATURE_ROLE_MAPPING = existing
+    for system_role, feature_roles in ENTERPRISE_SYSTEM_TO_FEATURE_ROLE_MAPPING.items():
+        existing.setdefault(system_role, list(feature_roles))
+
+
+def _insert_language_preference_middleware(settings) -> None:
+    """
+    Insert EnterpriseLanguagePreferenceMiddleware immediately before the platform's LanguagePreferenceMiddleware.
+
+    The enterprise middleware only stashes the customer's default language on the request; it is
+    the platform middleware which then applies it, so ours has to run first. If the platform
+    middleware is absent (Studio, for example) then there is nothing to hook into and we do nothing.
+    """
+    middleware = getattr(settings, 'MIDDLEWARE', None)
+    if middleware is None or ENTERPRISE_LANGUAGE_PREFERENCE_MIDDLEWARE in middleware:
+        return
+    if PLATFORM_LANGUAGE_PREFERENCE_MIDDLEWARE not in middleware:
+        return
+    # MIDDLEWARE may be a tuple, so build a new list instead of inserting in place.
+    index = middleware.index(PLATFORM_LANGUAGE_PREFERENCE_MIDDLEWARE)
+    settings.MIDDLEWARE = [*middleware[:index], ENTERPRISE_LANGUAGE_PREFERENCE_MIDDLEWARE, *middleware[index:]]
+
+
+def _install_django_object_actions(settings) -> None:
+    """
+    Add django_object_actions to INSTALLED_APPS, which the enterprise and integrated channels admin pages need.
+
+    It is not an Open edX plugin, so the platform will not install it on its own.
+    """
+    installed_apps = getattr(settings, 'INSTALLED_APPS', None)
+    if installed_apps is None or DJANGO_OBJECT_ACTIONS_APP in installed_apps:
+        return
+    # INSTALLED_APPS may be a tuple, so build a new list instead of appending in place.
+    settings.INSTALLED_APPS = [*installed_apps, DJANGO_OBJECT_ACTIONS_APP]
+
+
 def _merge_filters_config(existing: FiltersConfig, additions: FiltersConfig) -> None:
     """
     Merge ``additions`` into ``existing`` in place without overwriting operator-defined entries.
@@ -136,7 +229,14 @@ def plugin_settings(settings):
     Args:
         settings: The Django settings module being configured.
     """
-    # Skip injecting ANY default enterprise settings if the enterprise feature is entirely disabled.
+    # The role mapping, the language middleware and django_object_actions used to be hardcoded in
+    # the platform's lms/envs/common.py, where they applied whether or not ENABLE_ENTERPRISE_INTEGRATION
+    # was set. Keep them unconditional so that moving them here changes nothing for existing deployments.
+    _merge_role_mapping(settings)
+    _insert_language_preference_middleware(settings)
+    _install_django_object_actions(settings)
+
+    # Skip injecting any other default enterprise settings if the enterprise feature is entirely disabled.
     if not getattr(settings, 'ENABLE_ENTERPRISE_INTEGRATION', False):
         return
 
