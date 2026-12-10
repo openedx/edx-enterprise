@@ -141,6 +141,22 @@ PERSONALIZED_SEARCH_ENABLED = WaffleFlag(
     ENTERPRISE_LOG_PREFIX,
 )
 
+# .. toggle_name: enterprise.multi_plan_funding_enabled
+# .. toggle_implementation: WaffleFlag
+# .. toggle_default: False
+# .. toggle_description: Shows the multi-plan learner credit funding UI in the enterprise admin portal (the Spent
+#   table's "Funded From" column and the Settings > Multi-plan funding tab). The Settings tab also requires the
+#   customer's enable_multi_plan_funding to be on (set by ECS in the enterprise-access Django admin). Backend
+#   multi-plan funding has its own gates in enterprise-access: the enterprise_access.multi_plan_funding switch
+#   and each customer's enable_multi_plan_funding setting.
+# .. toggle_use_cases: open_edx
+# .. toggle_creation_date: 2026-11-24
+MULTI_PLAN_FUNDING_ENABLED = WaffleFlag(
+    f'{ENTERPRISE_NAMESPACE}.multi_plan_funding_enabled',
+    __name__,
+    ENTERPRISE_LOG_PREFIX,
+)
+
 # .. toggle_name: enterprise.show_failed_self_paced_runs_as_completed
 # .. toggle_implementation: WaffleFlag
 # .. toggle_default: False
@@ -234,6 +250,13 @@ def enterprise_personalized_search_enabled():
     return PERSONALIZED_SEARCH_ENABLED.is_enabled()
 
 
+def enterprise_multi_plan_funding_enabled():
+    """
+    Returns whether the multi-plan learner credit funding admin portal UI feature flag is enabled.
+    """
+    return MULTI_PLAN_FUNDING_ENABLED.is_enabled()
+
+
 def show_failed_self_paced_runs_as_completed():
     """
     Returns whether the learner portal shows a failed, still open self-paced course run as Completed.
@@ -257,4 +280,5 @@ def enterprise_features():
         'enterprise_ai_pathways_operator_enabled': enterprise_ai_pathways_operator_enabled(),
         'use_algolia_index_v2': use_algolia_index_v2(),
         'enterprise_personalized_search_enabled': enterprise_personalized_search_enabled(),
+        'enterprise_multi_plan_funding_enabled': enterprise_multi_plan_funding_enabled(),
     }
