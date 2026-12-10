@@ -11,7 +11,11 @@ from django.utils.translation import gettext as _
 from enterprise.constants import EXEC_ED_COURSE_TYPE, PRODUCT_SOURCE_2U
 from enterprise.models import EnterpriseCustomerUser
 from enterprise.utils import NotConnectedToOpenEdX
-from enterprise_learner_portal.utils import get_course_run_status, get_exec_ed_course_run_status
+from enterprise_learner_portal.utils import (
+    get_course_run_status,
+    get_exec_ed_course_run_status,
+    get_failed_course_run_check,
+)
 
 try:
     from lms.djangoapps.bulk_email.api import get_emails_enabled
@@ -61,11 +65,21 @@ class EnterpriseCourseEnrollmentSerializer(serializers.Serializer):  # pylint: d
         if emails_enabled is not None:
             representation['emails_enabled'] = emails_enabled
 
+        # read once: each read of the enrollment mode queries the course enrollment
+        mode = instance.mode
+        course_details = CourseDetails.objects.filter(id=course_run_id).first() if CourseDetails else None
+        is_exec_ed_course = course_details is not None and (
+            course_details.product_source == PRODUCT_SOURCE_2U and course_details.course_type == EXEC_ED_COURSE_TYPE
+        )
         representation['course_run_id'] = course_run_id
         representation['course_run_status'] = get_course_run_status(
             course_overview,
             certificate_info,
-            instance
+            instance,
+            # an Exec Ed run's status is replaced below, so it skips the check
+            is_failed_run=None if is_exec_ed_course else get_failed_course_run_check(
+                user, course_run_id, course_overview, mode,
+            ),
         )
         representation['created'] = instance.created.isoformat()
         representation['start_date'] = course_overview['start']
@@ -77,33 +91,30 @@ class EnterpriseCourseEnrollmentSerializer(serializers.Serializer):  # pylint: d
         representation['org_name'] = course_overview['display_org_with_default']
         representation['is_revoked'] = instance.license.is_revoked if instance.license else False
         representation['is_enrollment_active'] = instance.is_active
-        representation['mode'] = instance.mode
+        representation['mode'] = mode
         representation['resume_course_run_url'] = self._get_resume_course_run_url(course_run_id, request)
 
-        if CourseDetails:
-            course_details = CourseDetails.objects.filter(id=course_run_id).first()
-            if course_details:
-                representation['course_key'] = course_details.course_key
-                representation['course_type'] = course_details.course_type
-                representation['product_source'] = course_details.product_source
-                representation['start_date'] = course_details.start_date or representation['start_date']
-                representation['end_date'] = course_details.end_date or representation['end_date']
-                representation['enroll_by'] = course_details.enroll_by
+        if course_details:
+            representation['course_key'] = course_details.course_key
+            representation['course_type'] = course_details.course_type
+            representation['product_source'] = course_details.product_source
+            representation['start_date'] = course_details.start_date or representation['start_date']
+            representation['end_date'] = course_details.end_date or representation['end_date']
+            representation['enroll_by'] = course_details.enroll_by
 
-                if (course_details.product_source == PRODUCT_SOURCE_2U and
-                        course_details.course_type == EXEC_ED_COURSE_TYPE):
-                    representation['course_run_status'] = get_exec_ed_course_run_status(
-                        course_details,
-                        certificate_info,
-                        instance
-                    )
-                    olc_course_id = course_details.external_identifier
-                    representation['external_identifier'] = olc_course_id
-                    representation['course_run_url'] = self._get_course_run_url(
-                        request,
-                        course_run_id,
-                        olc_course_id
-                    )
+            if is_exec_ed_course:
+                representation['course_run_status'] = get_exec_ed_course_run_status(
+                    course_details,
+                    certificate_info,
+                    instance
+                )
+                olc_course_id = course_details.external_identifier
+                representation['external_identifier'] = olc_course_id
+                representation['course_run_url'] = self._get_course_run_url(
+                    request,
+                    course_run_id,
+                    olc_course_id
+                )
 
         return representation
 

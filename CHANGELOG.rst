@@ -16,6 +16,9 @@ Change Log
 Unreleased
 ----------
 * feat: Add the ``enterprise.multi_plan_funding_enabled`` waffle flag (ENT-12457).
+* feat: With the new ``enterprise.show_failed_self_paced_runs_as_completed`` waffle flag on (off by default), the
+  learner portal dashboard shows a self-paced course run as Completed once a learner in a certificate mode has
+  submitted every graded problem, no content is left to release, and their grade is below passing (ENT-12540)
 * fix: Check SAML metadata redirects and resolved hostnames (GHSA-qm89-wj8j-vgw5)
 
 [9.2.1] - 2026-11-17
