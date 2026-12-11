@@ -156,6 +156,25 @@ SHOW_FAILED_SELF_PACED_RUNS_AS_COMPLETED = WaffleFlag(
     ENTERPRISE_LOG_PREFIX,
 )
 
+# .. toggle_name: enterprise.retirement_receivers_v2
+# .. toggle_implementation: WaffleFlag
+# .. toggle_default: False
+# .. toggle_description: When on, the USER_RETIRE_LMS_CRITICAL receivers delete the retiring learner's pending
+#   learner and admin invites (and their history), matched on the ``original_email`` the LMS sends. When off,
+#   the previous behaviour is kept. Also switches ``remove_expired_pending_group_memberships`` to the shared 90-day
+#   purge rules (``enterprise.retirement.invites_to_purge``). Acts as the kill switch for the learner retirement
+#   changes. Turn it on with "Everyone: Yes": a management command has no request, so it sees the flag as on only
+#   when it is on for everyone, while the receivers run in the retirement API request. A staff-only or percentage
+#   rollout would turn on the receivers but not ``remove_expired_pending_group_memberships``.
+# .. toggle_use_cases: temporary
+# .. toggle_creation_date: 2026-11-25
+# .. toggle_target_removal_date: 2027-03-01
+RETIREMENT_RECEIVERS_V2 = WaffleFlag(
+    f'{ENTERPRISE_NAMESPACE}.retirement_receivers_v2',
+    __name__,
+    ENTERPRISE_LOG_PREFIX,
+)
+
 
 def top_down_assignment_real_time_lcm():
     """

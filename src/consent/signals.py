@@ -20,11 +20,8 @@ def retire_users_data_sharing_consent(sender, user, retired_username, **kwargs):
     Idempotent: only updates records where username hasn't already been changed to the retired value.
     """
     if user.username != retired_username:
-        logger.info(
-            "Updating username %s to retired username %s on DataSharingConsent records",
-            user.username,
-            retired_username,
-        )
+        # No usernames in the log: it would map the learner's original username to the retired one.
+        logger.info("Retiring DataSharingConsent username records for lms_user_id=%s", user.id)
     DataSharingConsent.objects.filter(
         username=user.username,
     ).exclude(

@@ -55,6 +55,7 @@ class EnterpriseConfig(AppConfig):
             handle_social_auth_disconnect,
             handle_user_post_save,
             refund_order_voucher,
+            retire_enterprise_roles_and_group_memberships,
             retire_user_from_pending_enterprise_customer_user,
         )
 
@@ -81,6 +82,7 @@ class EnterpriseConfig(AppConfig):
         else:
             post_save.connect(create_enterprise_enrollment_receiver, sender=CourseEnrollment)
             USER_RETIRE_LMS_CRITICAL.connect(retire_user_from_pending_enterprise_customer_user)
+            USER_RETIRE_LMS_CRITICAL.connect(retire_enterprise_roles_and_group_memberships)
 
         # Learner grade and unenrollment events are only handled in the LMS, never in Studio.
         if getattr(settings, 'SERVICE_VARIANT', None) == 'lms':
