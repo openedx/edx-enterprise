@@ -19,6 +19,23 @@ Unreleased
   learner portal dashboard shows a self-paced course run as Completed once a learner in a certificate mode has
   submitted every graded problem, no content is left to release, and their grade is below passing (ENT-12540)
 * fix: Check SAML metadata redirects and resolved hostnames (GHSA-qm89-wj8j-vgw5)
+* feat: Behind the new ``enterprise.retirement_receivers_v2`` waffle flag, learner retirement blanks and deletes
+  the learner's pending learner and admin invites with their pending group memberships and history, and redacts
+  their Django admin log entries, matched on the ``original_email`` that ``USER_RETIRE_LMS_CRITICAL`` now sends
+  (ENT-12474)
+* feat: Add the ``purge_unaccepted_pending_invites`` management command, which removes pending learner and admin
+  invites not accepted within 90 days, keeping learner invites with recent activity (re-sent, or a pending enrollment
+  or group membership added or changed, for example by re-enrolling or adding the learner back to a group) or a kept
+  admin invite.
+  Each batch checks this again, with the invites locked, right before removing them, so an invite used while the
+  command runs is kept; ``--sleep`` must be finite and 0 or more.
+  With the ``enterprise.retirement_receivers_v2`` flag on, ``remove_expired_pending_group_memberships`` removes the
+  invite of an expired membership only when the invite is also unused under the same rules, and blanks it before
+  deleting it, and a membership restored by adding the learner back to the group is not expired; with the flag off it
+  keeps its previous behaviour. Adding a removed learner back to a group now updates the membership's ``modified``,
+  and adding a pending learner again (``EnterpriseCustomerUserManager.link_user``, as on the admin "Manage Learners"
+  page) updates the invite's ``modified``, so both count as a use. Turn the flag on with "Everyone: Yes": a management
+  command sees it as on only when it is on for everyone (ENT-12474)
 
 [9.2.1] - 2026-11-17
 ---------------------
