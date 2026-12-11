@@ -2380,6 +2380,7 @@ class TestEnterpriseCustomerViewSet(BaseTestEnterpriseAPIViews):
                     'enterprise_ai_pathways_operator_enabled': enterprise_ai_pathways_operator_enabled,
                     'use_algolia_index_v2': use_algolia_index_v2_enabled,
                     'enterprise_personalized_search_enabled': enterprise_personalized_search_enabled,
+                    'enterprise_multi_plan_funding_enabled': False,
                 }
             }
             assert response in (expected_error, mock_empty_200_success_response)
