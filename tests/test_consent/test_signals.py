@@ -54,3 +54,13 @@ class TestRetireUsersDataSharingConsent(unittest.TestCase):
 
         self.consent.refresh_from_db()
         assert self.consent.username == self.retired_username
+
+    def test_log_holds_no_username(self):
+        original_username = self.user.username
+        with self.assertLogs('consent.signals', level='INFO') as logs:
+            self._send_signal()
+
+        message = logs.records[-1].getMessage()
+        assert f'lms_user_id={self.user.id}' in message
+        assert original_username not in message
+        assert self.retired_username not in message

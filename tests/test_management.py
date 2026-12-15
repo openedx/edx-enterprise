@@ -14,6 +14,7 @@ import ddt
 import factory
 import pytz
 import responses
+from edx_toggles.toggles.testutils import override_waffle_flag
 from faker import Factory as FakerFactory
 from freezegun import freeze_time
 from pytest import mark, raises
@@ -42,6 +43,7 @@ from enterprise.models import (
     EnterpriseCustomerUser,
     SystemWideEnterpriseUserRoleAssignment,
 )
+from enterprise.toggles import RETIREMENT_RECEIVERS_V2
 from integrated_channels.cornerstone.models import (
     CornerstoneEnterpriseCustomerConfiguration,
     CornerstoneLearnerDataTransmissionAudit,
@@ -1760,6 +1762,33 @@ class TestBackfillLearnerRoleAssignmentsCommand(unittest.TestCase):
         ).count() == 50
         for ecu in EnterpriseCustomerUser.objects.all():
             assert SystemWideEnterpriseUserRoleAssignment.objects.filter(user=ecu.user).exists()
+
+    @ddt.data(
+        # With the flag on, a retired learner's kept link is skipped: the deleted role isn't granted again.
+        {'flag_on': True, 'retired_learner_gets_role': False},
+        # With the flag off, the command runs as before.
+        {'flag_on': False, 'retired_learner_gets_role': True},
+    )
+    @ddt.unpack
+    def test_retired_learners(self, flag_on, retired_learner_gets_role):
+        """
+        Retired learners keep their linked enterprise link; with the retirement flag on they get no role.
+        """
+        retired_user, active_user = [
+            ecu.user for ecu in EnterpriseCustomerUser.objects.filter(enterprise_customer=self.alpha_customer)
+            if not SystemWideEnterpriseUserRoleAssignment.objects.filter(user_id=ecu.user_id).exists()
+        ][:2]
+
+        with override_waffle_flag(RETIREMENT_RECEIVERS_V2, active=flag_on), mock.patch(
+            'enterprise.management.commands.backfill_learner_role_assignments.is_user_retired',
+            side_effect=lambda user_id: user_id == retired_user.id,
+        ):
+            call_command('backfill_learner_role_assignments', '--batch-sleep', '0')
+
+        assert SystemWideEnterpriseUserRoleAssignment.objects.filter(
+            user=retired_user,
+        ).exists() == retired_learner_gets_role
+        assert SystemWideEnterpriseUserRoleAssignment.objects.filter(user=active_user).exists()
 
     def cleanup_test_objects(self):
         """

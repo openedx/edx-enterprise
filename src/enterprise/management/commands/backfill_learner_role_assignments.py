@@ -11,6 +11,8 @@ from django.core.management.base import BaseCommand
 
 from enterprise.constants import ENTERPRISE_LEARNER_ROLE
 from enterprise.models import EnterpriseCustomerUser, SystemWideEnterpriseRole, SystemWideEnterpriseUserRoleAssignment
+from enterprise.retirement import is_user_retired
+from enterprise.toggles import RETIREMENT_RECEIVERS_V2
 from enterprise.utils import batch
 
 log = logging.getLogger(__name__)
@@ -57,9 +59,15 @@ class Command(BaseCommand):
 
         role = SystemWideEnterpriseRole.objects.get(name=ENTERPRISE_LEARNER_ROLE)
         ecus = EnterpriseCustomerUser.objects.select_related('enterprise_customer').filter(linked=True)
+        # Read once per run. Learner retirement deletes a learner's role assignments but keeps their link, so with the
+        # flag on, retired learners are skipped instead of being granted the role again.
+        skip_retired_learners = RETIREMENT_RECEIVERS_V2.is_enabled()
 
         for ecu_batch in batch(ecus, batch_size=batch_limit):
             for ecu in ecu_batch:
+                if skip_retired_learners and is_user_retired(ecu.user_id):
+                    log.info('Skipped the retired learner lms_user_id=%s', ecu.user_id)
+                    continue
                 log.info('Processing EnterpriseCustomerUser %s', ecu)
 
                 user = User.objects.get(id=ecu.user_id)

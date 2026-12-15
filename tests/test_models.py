@@ -66,6 +66,7 @@ from enterprise.models import (
     SystemWideEnterpriseUserRoleAssignment,
     logo_path,
 )
+from enterprise.retirement import INVITE_MAX_AGE_DAYS, invites_to_purge
 from enterprise.utils import (
     CourseEnrollmentDowngradeError,
     get_default_catalog_content_filter,
@@ -639,6 +640,24 @@ class TestEnterpriseCustomerUserManager(unittest.TestCase):
         )
         assert actual_records.count() == 1
         assert EnterpriseCustomerUser.objects.count() == 0, "No pending link records should have been created"
+
+    def test_link_user_again_keeps_the_pending_invite_from_the_90_day_purge(self):
+        """
+        Adding a pending learner again (as on the admin "Manage Learners" page) is a use of the invite.
+        """
+        enterprise_customer = factories.EnterpriseCustomerFactory()
+        invite = factories.PendingEnterpriseCustomerUserFactory(
+            enterprise_customer=enterprise_customer, user_email='again@example.com',
+        )
+        old = localized_utcnow() - timedelta(days=INVITE_MAX_AGE_DAYS + 1)
+        PendingEnterpriseCustomerUser.objects.filter(pk=invite.pk).update(created=old, modified=old)
+        cutoff = localized_utcnow() - timedelta(days=INVITE_MAX_AGE_DAYS)
+        assert invites_to_purge(cutoff)[1].filter(pk=invite.pk).exists()
+
+        EnterpriseCustomerUser.objects.link_user(enterprise_customer, 'again@example.com')
+
+        assert PendingEnterpriseCustomerUser.objects.filter(user_email='again@example.com').count() == 1
+        assert not invites_to_purge(cutoff)[1].filter(pk=invite.pk).exists()
 
     @ddt.data("email1@example.com", "email2@example.com")
     def test_get_link_by_email_linked_user(self, email):

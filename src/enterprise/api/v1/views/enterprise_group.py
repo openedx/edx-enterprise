@@ -351,6 +351,9 @@ class EnterpriseGroupViewSet(EnterpriseReadWriteModelViewSet):
                 status=constants.GROUP_MEMBERSHIP_ACCEPTED_STATUS,
                 removed_at=None,
                 is_removed=False,
+                # QuerySet.update() skips TimeStampedModel's save, so set modified here: a restored membership is a
+                # recent use of its invite (see enterprise.retirement.invites_to_purge).
+                modified=localized_utcnow(),
             )
 
             # Build and create a list of EnterpriseCustomerUser objects for the emails of existing Users
@@ -402,6 +405,9 @@ class EnterpriseGroupViewSet(EnterpriseReadWriteModelViewSet):
                 status=constants.GROUP_MEMBERSHIP_PENDING_STATUS,
                 removed_at=None,
                 is_removed=False,
+                # QuerySet.update() skips TimeStampedModel's save, so set modified here: a restored membership is a
+                # recent use of its invite (see enterprise.retirement.invites_to_purge).
+                modified=localized_utcnow(),
             )
 
             if is_flex_group:
