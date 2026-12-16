@@ -10,7 +10,7 @@ import shutil
 import unittest
 from datetime import timedelta
 from unittest import mock
-from urllib.parse import urljoin
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 from uuid import UUID
 
 import ddt
@@ -42,6 +42,7 @@ from enterprise.constants import (
     ENTERPRISE_ADMIN_ROLE,
     ENTERPRISE_LEARNER_ROLE,
     ENTERPRISE_OPERATOR_ROLE,
+    EXEC_ED_COURSE_TYPE,
     NON_PRODUCTION_CUSTOMER_TYPE,
 )
 from enterprise.errors import LinkUserToEnterpriseError
@@ -1537,6 +1538,120 @@ class TestEnterpriseCustomerCatalog(unittest.TestCase):
         )
         enrollment_url = enterprise_catalog.get_course_enrollment_url(course_key=course_key)
         assert_url_contains_query_parameters(enrollment_url, {'audit': 'true'})
+
+    @ddt.data(
+        # Standard course.
+        {
+            'course': {'key': 'edX+DemoX', 'course_type': 'verified-audit'},
+            'course_run_key': None,
+            'publish_audit_enrollment_urls': False,
+            'expected_path': '/test-slug/course/edX+DemoX',
+            'expected_extra_params': {},
+        },
+        # Course without a course_type falls back to the standard course page.
+        {
+            'course': {'key': 'edX+DemoX'},
+            'course_run_key': None,
+            'publish_audit_enrollment_urls': False,
+            'expected_path': '/test-slug/course/edX+DemoX',
+            'expected_extra_params': {},
+        },
+        # Course run of a standard course.
+        {
+            'course': {'key': 'edX+DemoX', 'course_type': 'verified-audit'},
+            'course_run_key': 'course-v1:edX+DemoX+Demo_Course',
+            'publish_audit_enrollment_urls': False,
+            'expected_path': '/test-slug/course/edX+DemoX',
+            'expected_extra_params': {'course_run_key': 'course-v1:edX+DemoX+Demo_Course'},
+        },
+        # Exec Ed course.
+        {
+            'course': {'key': 'edX+ExecEd', 'course_type': EXEC_ED_COURSE_TYPE},
+            'course_run_key': None,
+            'publish_audit_enrollment_urls': False,
+            'expected_path': '/test-slug/executive-education-2u/course/edX+ExecEd',
+            'expected_extra_params': {},
+        },
+        # Exec Ed course run links to the standard course page, matching enterprise-catalog.
+        {
+            'course': {'key': 'edX+ExecEd', 'course_type': EXEC_ED_COURSE_TYPE},
+            'course_run_key': 'course-v1:edX+ExecEd+2T2026',
+            'publish_audit_enrollment_urls': False,
+            'expected_path': '/test-slug/course/edX+ExecEd',
+            'expected_extra_params': {'course_run_key': 'course-v1:edX+ExecEd+2T2026'},
+        },
+        # publish_audit_enrollment_urls adds audit=true for courses...
+        {
+            'course': {'key': 'edX+DemoX', 'course_type': 'verified-audit'},
+            'course_run_key': None,
+            'publish_audit_enrollment_urls': True,
+            'expected_path': '/test-slug/course/edX+DemoX',
+            'expected_extra_params': {'audit': 'true'},
+        },
+        # ...and course runs.
+        {
+            'course': {'key': 'edX+DemoX', 'course_type': 'verified-audit'},
+            'course_run_key': 'course-v1:edX+DemoX+Demo_Course',
+            'publish_audit_enrollment_urls': True,
+            'expected_path': '/test-slug/course/edX+DemoX',
+            'expected_extra_params': {'audit': 'true', 'course_run_key': 'course-v1:edX+DemoX+Demo_Course'},
+        },
+    )
+    @ddt.unpack
+    def test_get_learner_portal_course_enrollment_url(
+            self,
+            course,
+            course_run_key,
+            publish_audit_enrollment_urls,
+            expected_path,
+            expected_extra_params,
+    ):
+        """
+        The ``get_learner_portal_course_enrollment_url`` method returns a Learner Portal course page url
+        matching the format produced by the enterprise-catalog service, without a ``catalog`` param.
+        """
+        enterprise_catalog = EnterpriseCustomerCatalog(
+            uuid=self.catalog_uuid,
+            enterprise_customer=factories.EnterpriseCustomerFactory(
+                uuid=self.enterprise_uuid,
+                name=self.enterprise_name,
+                slug='test-slug',
+            ),
+            publish_audit_enrollment_urls=publish_audit_enrollment_urls,
+        )
+        expected_params = {'utm_medium': 'enterprise', 'utm_source': self.enterprise_name}
+        expected_params.update(expected_extra_params)
+        expected_url = '{}{}?{}'.format(
+            settings.ENTERPRISE_LEARNER_PORTAL_BASE_URL,
+            expected_path,
+            urlencode(expected_params),
+        )
+
+        enrollment_url = enterprise_catalog.get_learner_portal_course_enrollment_url(
+            course,
+            course_run_key=course_run_key,
+        )
+
+        assert_url(enrollment_url, expected_url)
+        assert 'catalog' not in parse_qs(urlsplit(enrollment_url).query)
+
+    @ddt.data('http://lp.example.com', 'http://lp.example.com/')
+    def test_get_learner_portal_course_enrollment_url_site_configuration(self, learner_portal_base_url):
+        """
+        The ``get_learner_portal_course_enrollment_url`` method honors the site-configured Learner Portal
+        base url, and does not produce a double slash when it has a trailing slash.
+        """
+        enterprise_customer = factories.EnterpriseCustomerFactory(name=self.enterprise_name, slug='test-slug')
+        enterprise_catalog = EnterpriseCustomerCatalog(enterprise_customer=enterprise_customer)
+
+        with mock.patch(
+            'enterprise.utils.get_configuration_value_for_site',
+            return_value=learner_portal_base_url,
+        ):
+            enrollment_url = enterprise_catalog.get_learner_portal_course_enrollment_url({'key': 'edX+DemoX'})
+
+        assert urlsplit(enrollment_url).netloc == 'lp.example.com'
+        assert urlsplit(enrollment_url).path == '/test-slug/course/edX+DemoX'
 
     @mock.patch('enterprise.utils.configuration_helpers')
     def test_catalog_param_in_course_run_enrollment_url(self, config_mock):

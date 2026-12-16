@@ -45,6 +45,7 @@ from enterprise.constants import (
     ENTERPRISE_LEARNER_ROLE,
     ENTERPRISE_OPERATOR_ROLE,
     ENTERPRISE_REPORTING_CONFIG_ADMIN_ROLE,
+    EXEC_ED_COURSE_TYPE,
     GROUP_MEMBERSHIP_ACCEPTED_STATUS,
     GROUP_MEMBERSHIP_PENDING_STATUS,
     GROUP_MEMBERSHIP_REMOVED_STATUS,
@@ -103,6 +104,7 @@ from test_utils import (
     TEST_SLUG,
     TEST_USERNAME,
     APITest,
+    assert_url,
     enterprise_report_choices,
     factories,
     fake_catalog_api,
@@ -3363,8 +3365,14 @@ class TestEnterpriseCustomerCatalogs(BaseTestEnterpriseAPIViews):
         """
         The ``course`` detail endpoint should return correct results from course discovery,
         with enterprise context in courses and course runs.
+
+        When the Learner Portal is disabled for the customer, the legacy LMS enrollment urls are returned.
         """
-        enterprise_customer = factories.EnterpriseCustomerFactory(uuid=FAKE_UUIDS[0], name="test_enterprise")
+        enterprise_customer = factories.EnterpriseCustomerFactory(
+            uuid=FAKE_UUIDS[0],
+            name="test_enterprise",
+            enable_learner_portal=False,
+        )
         factories.EnterpriseCustomerCatalogFactory(
             uuid=FAKE_UUIDS[1],
             enterprise_customer=enterprise_customer,
@@ -3389,6 +3397,75 @@ class TestEnterpriseCustomerCatalogs(BaseTestEnterpriseAPIViews):
         response = self.load_json(response.content)
 
         assert response == expected_result
+
+    @ddt.data(
+        {'course_type': 'verified-audit', 'publish_audit_enrollment_urls': False},
+        {'course_type': 'verified-audit', 'publish_audit_enrollment_urls': True},
+        {'course_type': EXEC_ED_COURSE_TYPE, 'publish_audit_enrollment_urls': False},
+        {'course_type': EXEC_ED_COURSE_TYPE, 'publish_audit_enrollment_urls': True},
+    )
+    @ddt.unpack
+    @mock.patch('enterprise.models.EnterpriseCatalogApiClient')
+    @mock.patch('enterprise.api_client.discovery.CourseCatalogApiServiceClient')
+    def test_enterprise_catalog_course_detail_learner_portal_enabled(
+            self,
+            mock_catalog_api_client,
+            mock_ent_catalog_api_client,
+            course_type,
+            publish_audit_enrollment_urls,
+    ):
+        """
+        When the Learner Portal is enabled for the customer, the ``course`` detail endpoint returns
+        Learner Portal course page urls for the course and its course runs, matching the format
+        returned by the enterprise-catalog bulk catalog endpoint.
+        """
+        enterprise_customer = factories.EnterpriseCustomerFactory(
+            uuid=FAKE_UUIDS[0],
+            name="test_enterprise",
+            slug='test-enterprise-slug',
+            enable_learner_portal=True,
+        )
+        factories.EnterpriseCustomerCatalogFactory(
+            uuid=FAKE_UUIDS[1],
+            enterprise_customer=enterprise_customer,
+            publish_audit_enrollment_urls=publish_audit_enrollment_urls,
+        )
+        factories.EnterpriseCustomerUserFactory(
+            user_id=self.user.id,
+            enterprise_customer=enterprise_customer
+        )
+        mocked_course = copy.deepcopy(fake_catalog_api.FAKE_COURSE)
+        mocked_course['course_type'] = course_type
+        mock_ent_catalog_api_client.return_value.contains_content_items.return_value = True
+        mock_catalog_api_client.return_value = mock.Mock(
+            get_catalog_results=mock.Mock(return_value={'results': [mocked_course]}),
+            get_course_details=mock.Mock(return_value=mocked_course),
+        )
+
+        response = self.client.get(ENTERPRISE_CATALOGS_COURSE_ENDPOINT)
+        assert response.status_code == status.HTTP_200_OK
+        response = self.load_json(response.content)
+
+        base_url = '{}/test-enterprise-slug'.format(settings.ENTERPRISE_LEARNER_PORTAL_BASE_URL)
+        expected_params = {'utm_medium': 'enterprise', 'utm_source': 'test_enterprise'}
+        if publish_audit_enrollment_urls:
+            expected_params['audit'] = 'true'
+
+        course_path = 'executive-education-2u/course' if course_type == EXEC_ED_COURSE_TYPE else 'course'
+        assert_url(
+            response['enrollment_url'],
+            '{}/{}/{}?{}'.format(base_url, course_path, mocked_course['key'], urlencode(expected_params)),
+        )
+        assert response['course_runs']
+        for course_run in response['course_runs']:
+            assert_url(
+                course_run['enrollment_url'],
+                '{}/course/{}?{}'.format(
+                    base_url,
+                    mocked_course['key'],
+                    urlencode(dict(expected_params, course_run_key=course_run['key'])),
+                ),
+            )
 
     @ddt.data(
         {

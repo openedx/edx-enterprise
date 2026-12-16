@@ -1119,7 +1119,9 @@ class CourseDetailSerializer(ImmutableStateSerializer):
     Serializer for course data retrieved from the discovery service course detail API endpoint.
 
     This serializer updates the course and course run data with the EnterpriseCustomer-specific enrollment page URL
-    for the given course and course runs.
+    for the given course and course runs. When the customer has the Learner Portal enabled, the Learner Portal
+    course page URL is used (matching the enterprise-catalog bulk endpoint); otherwise the legacy LMS enterprise
+    enrollment page URL is used.
     """
 
     def to_representation(self, instance):
@@ -1134,6 +1136,17 @@ class CourseDetailSerializer(ImmutableStateSerializer):
         """
         updated_course = copy.deepcopy(instance)
         enterprise_customer_catalog = self.context['enterprise_customer_catalog']
+        if enterprise_customer_catalog.enterprise_customer.enable_learner_portal:
+            updated_course['enrollment_url'] = enterprise_customer_catalog.get_learner_portal_course_enrollment_url(
+                updated_course
+            )
+            for course_run in updated_course['course_runs']:
+                course_run['enrollment_url'] = enterprise_customer_catalog.get_learner_portal_course_enrollment_url(
+                    updated_course,
+                    course_run_key=course_run['key'],
+                )
+            return updated_course
+
         updated_course['enrollment_url'] = enterprise_customer_catalog.get_course_enrollment_url(
             updated_course['key']
         )

@@ -51,6 +51,7 @@ from enterprise.constants import (
     ALL_ACCESS_CONTEXT,
     AVAILABLE_LANGUAGES,
     ENTERPRISE_OPERATOR_ROLE,
+    EXEC_ED_COURSE_TYPE,
     GROUP_MEMBERSHIP_ACCEPTED_STATUS,
     GROUP_MEMBERSHIP_PENDING_STATUS,
     GROUP_MEMBERSHIP_STATUS_CHOICES,
@@ -3274,6 +3275,38 @@ class EnterpriseCustomerCatalog(TimeStampedModel):
             url = utils.update_query_parameters(url, {'audit': 'true'})
 
         return utils.update_query_parameters(url, {'catalog': self.uuid})
+
+    def get_learner_portal_course_enrollment_url(self, course, course_run_key=None):
+        """
+        Return the Learner Portal course page url for the given course, or one of its runs.
+
+        Uses the same path and query params as enterprise-catalog's ``EnterpriseCatalog.get_content_enrollment_url``
+        so the single-course and bulk catalog endpoints agree. As there, only the Exec Ed course itself uses the
+        ``executive-education-2u`` path; course runs use ``course/{key}?course_run_key=...``. Unlike
+        enterprise-catalog, the base url honours a site configuration override (see ``get_learner_portal_url``).
+
+        Arguments:
+            course (dict): The course metadata; must include ``key`` and may include ``course_type``.
+            course_run_key (str): Optional course run id to pre-select on the course page.
+        """
+        enterprise_customer = self.enterprise_customer
+        params = utils.get_enterprise_utm_context(enterprise_customer)
+        if self.publish_audit_enrollment_urls:
+            params['audit'] = 'true'
+        if course_run_key:
+            params['course_run_key'] = course_run_key
+
+        if course.get('course_type') == EXEC_ED_COURSE_TYPE and not course_run_key:
+            path = 'executive-education-2u/course'
+        else:
+            path = 'course'
+        url = '{}/{}/{}/{}'.format(
+            utils.get_learner_portal_url(enterprise_customer).rstrip('/'),
+            enterprise_customer.slug,
+            path,
+            course['key'],
+        )
+        return utils.update_query_parameters(url, params)
 
     def save(self, *args, **kwargs):
         """
