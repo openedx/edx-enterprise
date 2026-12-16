@@ -15,7 +15,14 @@ Change Log
 
 Unreleased
 ----------
+* feat: With the new ``enterprise.show_failed_self_paced_runs_as_completed`` waffle flag on (off by default), the
+  learner portal dashboard shows a self-paced course run as Completed once a learner in a certificate mode has
+  submitted every graded problem, no content is left to release, and their grade is below passing (ENT-12540)
 * fix: Check SAML metadata redirects and resolved hostnames (GHSA-qm89-wj8j-vgw5)
+* feat: Behind the new ``enterprise.retirement_receivers_v2`` waffle flag, learner retirement blanks and deletes
+  the learner's pending learner and admin invites with their pending group memberships and history, and redacts
+  their Django admin log entries, matched on the ``original_email`` that ``USER_RETIRE_LMS_CRITICAL`` now sends
+  (ENT-12474)
 * fix: The MariaDB UUID conversions in ``blackboard`` 0025, ``canvas`` 0041 and
   ``integrated_channel`` 0037 now alter this package's own tables instead of the
   enterprise-integrated-channels ones, so ``migrate`` no longer fails on a fresh MariaDB
