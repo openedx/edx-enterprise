@@ -23,6 +23,9 @@ Unreleased
   the learner's pending learner and admin invites with their pending group memberships and history, and redacts
   their Django admin log entries, matched on the ``original_email`` that ``USER_RETIRE_LMS_CRITICAL`` now sends
   (ENT-12474)
+* feat: The ``enterprise-catalogs/{catalog_uuid}/courses/{course_key}`` endpoint now returns Learner Portal
+  enrollment urls for the course and its course runs when the customer has ``enable_learner_portal`` set,
+  matching the format of the enterprise-catalog bulk catalog endpoint (ENT-12602)
 
 [9.2.1] - 2026-11-17
 ---------------------
