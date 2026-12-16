@@ -3280,9 +3280,10 @@ class EnterpriseCustomerCatalog(TimeStampedModel):
         """
         Return the Learner Portal course page url for the given course, or one of its runs.
 
-        Mirrors enterprise-catalog's ``EnterpriseCatalog.get_content_enrollment_url`` so the single-course
-        and bulk catalog endpoints agree. As there, only the Exec Ed course itself uses the
-        ``executive-education-2u`` path; course runs use ``course/{key}?course_run_key=...``.
+        Uses the same path and query params as enterprise-catalog's ``EnterpriseCatalog.get_content_enrollment_url``
+        so the single-course and bulk catalog endpoints agree. As there, only the Exec Ed course itself uses the
+        ``executive-education-2u`` path; course runs use ``course/{key}?course_run_key=...``. Unlike
+        enterprise-catalog, the base url honours a site configuration override (see ``get_learner_portal_url``).
 
         Arguments:
             course (dict): The course metadata; must include ``key`` and may include ``course_type``.

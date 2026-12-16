@@ -3402,6 +3402,7 @@ class TestEnterpriseCustomerCatalogs(BaseTestEnterpriseAPIViews):
         {'course_type': 'verified-audit', 'publish_audit_enrollment_urls': False},
         {'course_type': 'verified-audit', 'publish_audit_enrollment_urls': True},
         {'course_type': EXEC_ED_COURSE_TYPE, 'publish_audit_enrollment_urls': False},
+        {'course_type': EXEC_ED_COURSE_TYPE, 'publish_audit_enrollment_urls': True},
     )
     @ddt.unpack
     @mock.patch('enterprise.models.EnterpriseCatalogApiClient')
