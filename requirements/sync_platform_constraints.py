@@ -21,7 +21,9 @@ import tomlkit
 
 PLATFORM_BASE_REQS = "https://raw.githubusercontent.com/openedx/openedx-platform/master/requirements/edx/base.txt"
 PYPROJECT_PATH = "pyproject.toml"
-SELF_PACKAGE = "edx-enterprise"
+# Our own distribution under its new and former names: edx-platform pins one of
+# them, and pinning ourselves is circular (uv rejects a self-constraint).
+SELF_PACKAGES = {"2u-enterprise", "edx-enterprise"}
 
 # Packages where a platform pin is a *global* uv constraint (applies to every
 # dependency-group, unlike a plain pip -c file which only constrains packages
@@ -52,7 +54,7 @@ def fetch_platform_pins():
         if not match:
             continue
         pkg = match.group(1)
-        if pkg.lower() == SELF_PACKAGE:
+        if pkg.lower() in SELF_PACKAGES:
             # edx-platform pins edx-enterprise itself -- pinning ourselves is circular
             # and uv rejects a self-constraint outright.
             continue

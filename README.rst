@@ -1,24 +1,24 @@
 enterprise
 ==========
 
-.. image:: https://img.shields.io/pypi/v/edx-enterprise.svg
-    :target: https://pypi.python.org/pypi/edx-enterprise/
+.. image:: https://img.shields.io/pypi/v/2u-enterprise.svg
+    :target: https://pypi.org/project/2u-enterprise/
     :alt: PyPI
 
-.. image:: http://codecov.io/github/edx/edx-enterprise/coverage.svg?branch=master
-    :target: http://codecov.io/github/edx/edx-enterprise?branch=master
+.. image:: https://codecov.io/github/edx/2u-enterprise/coverage.svg?branch=master
+    :target: https://codecov.io/github/edx/2u-enterprise?branch=master
     :alt: Codecov
 
 .. image:: https://readthedocs.org/projects/open-edx-enterprise-service-documentation/badge/?version=latest
     :target: http://open-edx-enterprise-service-documentation.readthedocs.io/en/latest/
     :alt: Documentation
 
-.. image:: https://img.shields.io/pypi/pyversions/edx-enterprise.svg
-    :target: https://pypi.python.org/pypi/edx-enterprise/
+.. image:: https://img.shields.io/pypi/pyversions/2u-enterprise.svg
+    :target: https://pypi.org/project/2u-enterprise/
     :alt: Supported Python versions
 
-.. image:: https://img.shields.io/github/license/edx/edx-enterprise.svg
-    :target: https://github.com/openedx/edx-enterprise/blob/master/LICENSE.txt
+.. image:: https://img.shields.io/github/license/edx/2u-enterprise.svg
+    :target: https://github.com/edx/2u-enterprise/blob/master/LICENSE
     :alt: License
 
 The ``Open edx Enterprise Service`` app provides enterprise features to the Open

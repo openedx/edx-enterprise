@@ -82,7 +82,7 @@ source_suffix = ['.rst', '.md']
 master_doc = 'index'
 
 # General information about the project.
-project = 'edx-enterprise'
+project = '2u-enterprise'
 copyright = f'{datetime.now().year}, Axim Collaborative, Inc'  # pylint: disable=redefined-builtin
 author = 'Axim Collaborative, Inc'
 title = 'Open edX Enterprise Service Documentation'
@@ -97,7 +97,7 @@ napoleon_custom_sections = [
 # built documents.
 #
 # The short X.Y version.
-version = get_version('edx-enterprise')
+version = get_version('2u-enterprise')
 # The full version, including alpha/beta/rc tags.
 release = version
 
@@ -166,7 +166,7 @@ html_theme = 'sphinx_book_theme'
 # documentation.
 #
 html_theme_options = {
- "repository_url": "https://github.com/openedx/edx-enterprise",
+ "repository_url": "https://github.com/edx/2u-enterprise",
  "repository_branch": "master",
  "path_to_docs": "docs/",
  "home_page_in_toc": True,

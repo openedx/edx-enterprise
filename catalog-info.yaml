@@ -4,13 +4,13 @@
 apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
-  name: 'edx-enterprise'
-  description: "The Open edx Enterprise Service app provides enterprise features to the Open edX platform"
+  name: '2u-enterprise'
+  description: "2U's fork of edx-enterprise: enterprise features for the Open edX platform"
   tags:
     - enterprise
     - ent
     - library
 spec:
-  owner: group:openedx-unmaintained
+  owner: group:2u-enterprise
   type: 'library'
   lifecycle: 'production'

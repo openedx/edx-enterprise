@@ -3,12 +3,15 @@ requires = ["setuptools", "setuptools-scm>8.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "edx-enterprise"
-description = "Enterprise features for the Open edX platform"
+name = "2u-enterprise"
+description = "2U's fork of edx-enterprise: enterprise features for the Open edX platform"
 requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"
 authors = [
     {name = "Open edX Project", email = "oscm@openedx.org"},
+]
+maintainers = [
+    {name = "2U Enterprise team"},
 ]
 keywords = [
     "Django",
@@ -93,8 +96,9 @@ enterprise = "enterprise.apps:EnterpriseConfig"
 consent = "consent.apps:ConsentConfig"
 
 [project.urls]
-Homepage = "https://github.com/openedx/edx-enterprise"
-Repository = "https://github.com/openedx/edx-enterprise"
+Homepage = "https://github.com/edx/2u-enterprise"
+Repository = "https://github.com/edx/2u-enterprise"
+Upstream = "https://github.com/openedx/edx-enterprise"
 
 [dependency-groups]
 test-master = [
